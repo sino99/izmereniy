@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Вышлый Мод СССР — Улучшенный 5D</title>
+<style>
+body { margin:0; overflow:hidden; background:#111; font-family:sans-serif; }
+canvas { display:block; cursor: grab; }
+#controls {
+  position:absolute; top:10px; left:10px; background:rgba(0,0,0,0.5); padding:10px; border-radius:8px;
+}
+label { display:block; color:#fff; margin-bottom:5px; cursor:pointer; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="controls">
+  <label><input type="checkbox" class="dimToggle" data-dim="0" checked> Измерение 1</label>
+  <label><input type="checkbox" class="dimToggle" data-dim="1" checked> Измерение 2</label>
+  <label><input type="checkbox" class="dimToggle" data-dim="2" checked> Измерение 3</label>
+  <label><input type="checkbox" class="dimToggle" data-dim="3" checked> Измерение 4</label>
+  <label><input type="checkbox" class="dimToggle" data-dim="4" checked> Измерение 5</label>
+</div>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let width = canvas.width = window.innerWidth;
+let height = canvas.height = window.innerHeight;
+
+// Вращение мышкой
+let isDragging=false, lastX, lastY;
+let rotX=0, rotY=0;
+canvas.addEventListener('mousedown', e=>{isDragging=true; lastX=e.clientX; lastY=e.clientY; canvas.style.cursor='grabbing';});
+canvas.addEventListener('mouseup', e=>{isDragging=false; canvas.style.cursor='grab';});
+canvas.addEventListener('mousemove', e=>{
+    if(isDragging){
+        let dx=e.clientX-lastX, dy=e.clientY-lastY;
+        rotY+=dx*0.01; rotX+=dy*0.01;
+        lastX=e.clientX; lastY=e.clientY;
+    }
+});
+
+// Zoom колесом мышки
+let scaleFactor = 1;
+canvas.addEventListener('wheel', e=>{
+    e.preventDefault();
+    scaleFactor *= e.deltaY < 0 ? 1.05 : 0.95;
+    if(scaleFactor < 0.1) scaleFactor = 0.1;
+    if(scaleFactor > 5) scaleFactor = 5;
+});
+
+// Генерация 5D-гиперкуба
+function generate5D(){
+    const pts=[]; const n=32;
+    for(let i=0;i<n;i++){
+        const p=[];
+        for(let d=0;d<5;d++) p.push((i>>d&1)?1:-1);
+        pts.push(p);
+    }
+    const edges=[];
+    for(let i=0;i<n;i++){
+        for(let j=i+1;j<n;j++){
+            let diff=0;
+            for(let d=0;d<5;d++) if(pts[i][d]!==pts[j][d]) diff++;
+            if(diff===1) edges.push([i,j]);
+        }
+    }
+    return {points:pts, edges};
+}
+const {points, edges} = generate5D();
+
+// Активные измерения
+let activeDims=[true,true,true,true,true];
+let dimProgress=[1,1,1,1,1];
+document.querySelectorAll('.dimToggle').forEach(cb=>{
+    cb.addEventListener('change', e=>{
+        const d=parseInt(e.target.dataset.dim);
+        activeDims[d]=e.target.checked;
+        dimProgress[d] = activeDims[d]?0:1;
+    });
+});
+
+// Вращение и проекция с отделением измерений
+function rotate(point, angles){
+    let [x,y,z,w,v]=point;
+    if(activeDims[0]) [x,y]=[x*Math.cos(angles[0])-y*Math.sin(angles[0]), x*Math.sin(angles[0])+y*Math.cos(angles[0])];
+    if(activeDims[1]) [x,z]=[x*Math.cos(angles[1])-z*Math.sin(angles[1]), x*Math.sin(angles[1])+z*Math.cos(angles[1])];
+    if(activeDims[2]) [x,w]=[x*Math.cos(angles[2])-w*Math.sin(angles[2]), x*Math.sin(angles[2])+w*Math.cos(angles[2])];
+    if(activeDims[3]) [x,v]=[x*Math.cos(angles[3])-v*Math.sin(angles[3]), x*Math.sin(angles[3])+v*Math.cos(angles[3])];
+    if(activeDims[4]) [y,z]=[y*Math.cos(angles[4])-z*Math.sin(angles[4]), y*Math.sin(angles[4])+z*Math.cos(angles[4])];
+
+    // Смещение для отделения измерений
+    x += activeDims[0]? -1.5 : 0;
+    y += activeDims[1]? 1.5 : 0;
+    z += activeDims[2]? -1.5 : 0;
+    w += activeDims[3]? 1.5 : 0;
+    v += activeDims[4]? -1.5 : 0;
+
+    return [x,y,z,w,v];
+}
+
+function project(p){
+    const scale = 300/(4 - (activeDims[4]?p[4]:0.0001)) * scaleFactor;
+    return { x: width/2 + p[0]*scale, y: height/2 + p[1]*scale };
+}
+
+let time=0;
+
+// Частицы вокруг гиперкуба
+const particles=[];
+for(let i=0;i<200;i++){
+    particles.push({x:Math.random()*width, y:Math.random()*height, size:Math.random()*2+1, speed:Math.random()*0.5+0.1});
+}
+
+// Авто-анимация измерений
+let autoDim = 0;
+setInterval(()=>{
+    autoDim = (autoDim+1)%5;
+    activeDims[autoDim]=true;
+    dimProgress[autoDim]=0;
+}, 5000);
+
+// Анимация
+function animate(){
+    time+=0.01;
+
+    // Динамический фон
+    const bgHue = (time*15)%360;
+    const gradient = ctx.createLinearGradient(0,0,width,height);
+    gradient.addColorStop(0, `hsl(${bgHue},30%,5%)`);
+    gradient.addColorStop(1, `hsl(${(bgHue+90)%360},40%,10%)`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0,0,width,height);
+
+    // Частицы
+    particles.forEach(p=>{
+        p.x += (Math.random()-0.5)*p.speed;
+        p.y += (Math.random()-0.5)*p.speed;
+        if(p.x<0) p.x=width; if(p.x>width) p.x=0;
+        if(p.y<0) p.y=height; if(p.y>height) p.y=0;
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
+        ctx.fillStyle='rgba(255,255,255,0.5)';
+        ctx.fill();
+    });
+
+    const angles=[rotX+time, rotY+time/1.5, time/2, time/3, time/4];
+    const projected = points.map(p=>project(rotate(p, angles)));
+
+    // Плавное появление измерений
+    for(let d=0; d<5; d++){ if(dimProgress[d]<1){ dimProgress[d]+=0.02; if(dimProgress[d]>1) dimProgress[d]=1; } }
+
+    // Рисуем ребра с градиентом
+    edges.forEach(([i,j])=>{
+        const dimsDiff=[];
+        for(let d=0; d<5; d++) if(points[i][d]!==points[j][d]) dimsDiff.push(d);
+        const activeEdge = dimsDiff.some(d=>activeDims[d]);
+        if(activeEdge){
+            const alpha = dimsDiff.reduce((acc,d)=>acc*Math.min(dimProgress[d],1),1);
+            const hue = (i/points.length*360 + time*50)%360;
+            const grad = ctx.createLinearGradient(projected[i].x, projected[i].y, projected[j].x, projected[j].y);
+            grad.addColorStop(0, `hsla(${hue},100%,50%,${alpha})`);
+            grad.addColorStop(1, `hsla(${(hue+90)%360},100%,50%,${alpha})`);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth=2;
+            ctx.beginPath();
+            ctx.moveTo(projected[i].x, projected[i].y);
+            ctx.lineTo(projected[j].x, projected[j].y);
+            ctx.stroke();
+        }
+    });
+
+    // Рисуем точки с реакцией на мышку
+    projected.forEach((p,i)=>{
+        const mx = (lastX||width/2);
+        const my = (lastY||height/2);
+        const dx = (p.x - mx)*0.02;
+        const dy = (p.y - my)*0.02;
+        const px = p.x - dx;
+        const py = p.y - dy;
+        const size = (4 + 2*Math.sin(time*3 + i)) * dimProgress.reduce((acc,d)=>acc*Math.min(d,1),1);
+        const hue = (i/points.length*360 + time*50)%360;
+        ctx.beginPath();
+        ctx.arc(px,py,size,0,Math.PI*2);
+        ctx.fillStyle = `hsl(${hue},100%,50%)`;
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = `hsl(${hue},100%,70%)`;
+        ctx.fill();
+    });
+
+    requestAnimationFrame(animate);
+}
+
+animate();
+
+window.addEventListener('resize', ()=>{
+    width=canvas.width=window.innerWidth;
+    height=canvas.height=window.innerHeight;
+});
+</script>
+</body>
+</html>
